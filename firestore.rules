@@ -1,0 +1,290 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------
+    // Global Hardened Primitives
+    // ---------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidTags(tags) {
+      return tags is list
+        && tags.size() <= 8
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 40));
+    }
+
+    function isValidRecalledMemoryIds(ids) {
+      return ids is list
+        && ids.size() <= 12
+        && (ids.size() == 0 || isValidId(ids[0]));
+    }
+
+    // ---------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap)
+    // ---------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'creatorFocus', 'theme', 'autoRemember', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'creatorFocus', 'theme', 'autoRemember', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.creatorFocus is string && data.creatorFocus.size() <= 160
+        && data.theme is string && data.theme in ['light', 'dark']
+        && data.autoRemember is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMemory(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'content', 'category', 'tags', 'pinned', 'sourceConversationId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'content', 'category', 'tags', 'pinned', 'sourceConversationId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.category is string && data.category in ['preference', 'project', 'idea', 'conversation']
+        && isValidTags(data.tags)
+        && data.pinned is bool
+        && data.sourceConversationId is string && data.sourceConversationId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'preview', 'messageCount', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'preview', 'messageCount', 'archived', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.preview is string && data.preview.size() <= 300
+        && data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 10000
+        && data.archived is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data, userId, conversationId) {
+      return data.keys().hasAll([
+          'ownerId', 'conversationId', 'role', 'content', 'recalledMemoryIds', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'conversationId', 'role', 'content', 'recalledMemoryIds', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.conversationId)
+        && data.conversationId == conversationId
+        && data.role is string && data.role in ['user', 'assistant']
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 16000
+        && isValidRecalledMemoryIds(data.recalledMemoryIds)
+        && data.createdAt is timestamp;
+    }
+
+    function isParentUserValid(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == request.auth.uid;
+    }
+
+    // ---------------------------------------------------------
+    // Collection: /users/{userId}
+    // ---------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update creator profile & settings
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'creatorFocus', 'theme', 'autoRemember', 'updatedAt']) ||
+          // Action: Toggle theme
+          incoming().diff(existing()).affectedKeys().hasOnly(['theme', 'updatedAt']) ||
+          // Action: Toggle auto-remember
+          incoming().diff(existing()).affectedKeys().hasOnly(['autoRemember', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // ---------------------------------------------------------
+      // Subcollection: /users/{userId}/memories/{memoryId}
+      // ---------------------------------------------------------
+      match /memories/{memoryId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && existing().ownerId == request.auth.uid
+          && isParentUserValid(userId);
+
+        allow list: if isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && isValidMemory(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isParentUserValid(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && isValidMemory(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().sourceConversationId == existing().sourceConversationId
+          && incoming().updatedAt == request.time
+          && isParentUserValid(userId)
+          && (
+            // Action: Edit memory content/metadata
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'tags', 'pinned', 'updatedAt']) ||
+            // Action: Toggle pinned state
+            incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(memoryId)
+          && existing().ownerId == request.auth.uid
+          && isParentUserValid(userId);
+      }
+
+      // ---------------------------------------------------------
+      // Subcollection: /users/{userId}/conversations/{conversationId}
+      // ---------------------------------------------------------
+      match /conversations/{conversationId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && existing().ownerId == request.auth.uid
+          && isParentUserValid(userId);
+
+        allow list: if isOwner(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isValidConversation(incoming(), userId)
+          && incoming().archived == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isParentUserValid(userId);
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isValidConversation(incoming(), userId)
+          && existing().archived == false
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isParentUserValid(userId)
+          && (
+            // Action: Update preview & count after new message
+            incoming().diff(existing()).affectedKeys().hasOnly(['preview', 'messageCount', 'updatedAt']) ||
+            // Action: Rename conversation
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']) ||
+            // Action: Rename and update preview/count on first message
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'preview', 'messageCount', 'updatedAt']) ||
+            // Action: Archive conversation (terminal lock)
+            (incoming().diff(existing()).affectedKeys().hasOnly(['archived', 'updatedAt']) && incoming().archived == true)
+          );
+
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && existing().ownerId == request.auth.uid
+          && isParentUserValid(userId);
+
+        // ---------------------------------------------------------
+        // Subcollection: /users/{userId}/conversations/{conversationId}/messages/{messageId}
+        // ---------------------------------------------------------
+        match /messages/{messageId} {
+          allow get: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && existing().ownerId == request.auth.uid
+            && exists(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId))
+            && get(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)).data.ownerId == request.auth.uid;
+
+          allow list: if isOwner(userId)
+            && existing().ownerId == request.auth.uid;
+
+          allow create: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && isValidMessage(incoming(), userId, conversationId)
+            && incoming().createdAt == request.time
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId))
+            && getAfter(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)).data.ownerId == request.auth.uid
+            && getAfter(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId)).data.archived == false;
+
+          allow update: if false;
+
+          allow delete: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && existing().ownerId == request.auth.uid;
+        }
+      }
+    }
+  }
+}

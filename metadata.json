@@ -1,0 +1,6 @@
+{
+  "name": "Nova",
+  "description": "Minimalist AI memory assistant for content creators that remembers preferences, projects, ideas, and past conversations with seamless cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

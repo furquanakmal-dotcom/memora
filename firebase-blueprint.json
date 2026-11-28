@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Creator workspace profile and synced appearance/memory settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the creator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "creatorFocus": {
+          "type": "string",
+          "description": "Primary content medium or creative focus (e.g. YouTube essays, newsletters, podcasts).",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "theme": {
+          "type": "string",
+          "description": "Synced interface theme preference.",
+          "enum": ["light", "dark"]
+        },
+        "autoRemember": {
+          "type": "boolean",
+          "description": "Whether Nova suggests new memories automatically from chat replies."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "creatorFocus",
+        "theme",
+        "autoRemember",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Memory": {
+      "title": "Memory",
+      "description": "A saved preference, project detail, creative idea, or conversation highlight remembered by Nova.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the memory owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Concise memory title.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "content": {
+          "type": "string",
+          "description": "Detailed memory note recalled by Nova in future conversations.",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "category": {
+          "type": "string",
+          "description": "Type of creator memory.",
+          "enum": ["preference", "project", "idea", "conversation"]
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 short topical tags (max 40 chars each)."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Pinned memories are always prioritized in Nova's active context."
+        },
+        "sourceConversationId": {
+          "type": "string",
+          "description": "Optional source conversation ID if extracted from chat, or empty string.",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the memory was saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the memory was last modified."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "content",
+        "category",
+        "tags",
+        "pinned",
+        "sourceConversationId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A persistent AI assistant thread synced across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the conversation owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Thread title.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "preview": {
+          "type": "string",
+          "description": "Short excerpt of the most recent turn.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Total number of messages in this thread."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "Terminal archived lock state for completed conversations."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the conversation started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest activity."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "preview",
+        "messageCount",
+        "archived",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A single user or assistant turn within a conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the conversation owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "conversationId": {
+          "type": "string",
+          "description": "Parent conversation document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Message speaker role.",
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string",
+          "description": "Markdown message body.",
+          "minLength": 1,
+          "maxLength": 16000
+        },
+        "recalledMemoryIds": {
+          "type": "array",
+          "description": "Up to 12 memory document IDs retrieved and used for this response."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created."
+        }
+      },
+      "required": [
+        "ownerId",
+        "conversationId",
+        "role",
+        "content",
+        "recalledMemoryIds",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private creator workspace profile and cloud-synced settings."
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/Memory" },
+      "description": "Creator memory vault storing preferences, projects, ideas, and conversation highlights."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Creator AI chat threads."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Append-only conversation turns with recalled memory provenance."
+    }
+  }
+}
